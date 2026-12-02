@@ -1,6 +1,7 @@
 #include <string.h>
 
 #include "core/interface.h"
+#include "SdPaths.h"
 #include "ThemeManager.h"
 #include "configEditor/configEditor.h"
 #include "configEditor/configMenuActions.h"
@@ -30,6 +31,7 @@
 #include "mtTest.h"
 
 #include "Platform.h"
+#include "Synth.h"
 #include "VoiceStreamManager.h"
 #include "config.h"
 #include "log.h"
@@ -135,6 +137,22 @@ void Interface::update()
 {
     processOperatingMode();
 
+    if (platform != nullptr)
+    {
+        Usb* usb = platform->getUsb();
+        UsbAudio* usbAudio = platform->getUsbAudio();
+        const bool usbAudioInputActive =
+          usb != nullptr && usb->isAttached() && usbAudio != nullptr && usbAudio->isInputActive();
+        if (usbAudioInputActive != lastUsbAudioInputActive)
+        {
+            lastUsbAudioInputActive = usbAudioInputActive;
+            if (!isOnScreenModule(&sampleRecorder))
+            {
+                engine.refreshOutputSourceOutsideTheRecorder();
+            }
+        }
+    }
+
     if (onScreenModule != nullptr && onScreenModule->moduleRefresh)
         onScreenModule->update();
 
@@ -211,8 +229,7 @@ void Interface::doStartTasks()
                 firmwareVersionLabelFormatBeta,
                 PRODUCT_VER_1,
                 PRODUCT_VER_2,
-                PRODUCT_VER_3,
-                PRODUCT_BETA);
+                PRODUCT_VER_3);
     }
     else
     {
@@ -271,6 +288,12 @@ void Interface::processStartScreen()
             activateModule(&patternEditor, 0);
             unmuteAudioOutByKey();
 
+            if (!SdPaths::isSystemContentCurrent(fileSystem))
+            {
+                mtPopups.show(
+                  0, "SD /System/ content outdated", "Please update from Tracker CE", 5);
+            }
+
 #ifdef TRACKER_MINI
             platform->getBattery()->enableMonitoring();
 #endif
@@ -320,6 +343,12 @@ void Interface::handleCardSlotAction(bool state)
 
     if (state)
     {
+#ifdef FEATURE_SYNTH
+        if (auto* synth = newFileManager.getSynth())
+        {
+            synth->rescanPlugins();
+        }
+#endif
         activateInterface();
     }
     else
@@ -425,6 +454,12 @@ void Interface::handleFileTransferMode(uint8_t state)
         if (fileSystem->remount())
         {
             voiceStreamManager.rebindAllInstrumentStreamFiles();
+#ifdef FEATURE_SYNTH
+            if (auto* synth = newFileManager.getSynth())
+            {
+                synth->rescanPlugins();
+            }
+#endif
         }
         voiceStreamManager.setSuspended(false);
         newFileManager.setWorkspaceSaveSuspended(false);
